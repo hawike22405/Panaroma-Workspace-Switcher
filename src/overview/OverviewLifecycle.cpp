@@ -3,6 +3,7 @@
 #include "OverviewParts.hpp"
 #include "Rows.hpp"
 #include "Ripple.hpp"
+#include "FramePump.hpp"
 #include <hyprland/src/workspace/RegularWorkspace.hpp>
 
 using namespace OverviewDetail;
@@ -290,6 +291,9 @@ COverview::COverview(PHLWORKSPACE startedOn_, bool swipe_, PHLMONITOR monitor_) 
     rememberSelection(Desktop::focusState()->window());
     viewportCurrentWorkspace = activeWorkspaceIndex();
     syncSelectionToViewport();
+    // Panorama ring for this open (no-op unless overview_style=panorama):
+    // built from the just-rebuilt images, front card = active workspace.
+    initPanorama();
     stealOverviewKeyboard();
     OpenProf::mark("ctor end");
 }
@@ -648,6 +652,12 @@ void COverview::onPreRender() {
         reflowPacer->setValueAndWarp(0.F);
         *reflowPacer = 1.F;
         damage();
+    }
+
+    // Panorama settle animation: step the angle towards target
+    if (isPanoramaMode() && stepPanoramaSettle()) {
+        // Still settling: request another frame
+        Hyprdrive::FramePump::request(pMonitor.lock(), std::nullopt);
     }
 
     forced.forceLayersAboveFullscreen(pMonitor.lock());

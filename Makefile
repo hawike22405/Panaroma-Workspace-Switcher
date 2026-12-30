@@ -33,6 +33,8 @@ endif
 
 VERSION_HEADER = build/PluginVersion.hpp
 VERSION_SCRIPT = scripts/generate-plugin-version.sh
+MANIFEST_HEADER = build/BuildManifest.hpp
+MANIFEST_SCRIPT = scripts/generate-build-manifest.sh
 
 .PHONY: all check clean look lithic FORCE
 
@@ -46,16 +48,20 @@ all: hyprdrive.so check
 hyprdrive.so: $(OBJS)
 	$(CXX) -shared $(OBJS) -o $@ $(LDLIBS)
 	strip --strip-debug $@
-	bash scripts/symcheck.sh
+	bash scripts/generate-build-manifest.sh --write hyprdrive.manifest.json $@
+	bash scripts/symcheck.sh $@
 
 build/BuiltinIcons.o: $(wildcard assets/icons/*.svg) assets/scratchpad-symbolic.svg
 
-build/%.o: %.cpp | $(VERSION_HEADER)
+build/%.o: %.cpp | $(VERSION_HEADER) $(MANIFEST_HEADER)
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
 $(VERSION_HEADER): FORCE $(VERSION_SCRIPT)
 	@sh $(VERSION_SCRIPT) $@ .
+
+$(MANIFEST_HEADER): FORCE $(MANIFEST_SCRIPT)
+	@bash $(MANIFEST_SCRIPT) --header $@
 
 FORCE:
 
@@ -63,6 +69,7 @@ check: hyprdrive.so
 	bash scripts/keycheck.sh
 	bash scripts/gen_keys_table.sh --check
 	bash tests/host_tests.sh
+	bash tests/abi_compat_test.sh
 
 # The look bridge (look/): the desktop's Lithic style as text for the plugin,
 # which cannot link the Go library. Built from look/vendor, so no network.
@@ -82,6 +89,6 @@ lithic:
 		&& sed -i 's|=> $(abspath $(RYOKU))/docs/lithic/library/go|=> $(LITHIC_REL)|' vendor/modules.txt
 
 clean:
-	rm -rf build hyprdrive.so ryoku-hyprdrive-look
+	rm -rf build hyprdrive.so hyprdrive.manifest.json ryoku-hyprdrive-look
 
 -include $(DEPS)

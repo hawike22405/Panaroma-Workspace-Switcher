@@ -513,6 +513,16 @@ namespace {
     }
 
     int warmTick(void*) {
+        // Lifecycle gate (2026-12-30 crash #1): this timer calls
+        // promptAllAgents -> agentReady -> agentTerminal -> the
+        // search:terminal key. Outside Ready (plugin still initializing, or
+        // PLUGIN_EXIT in progress on a hot-swap) that read binds an
+        // unregistered key and aborts Hyprland. Reschedule and touch nothing.
+        if (!Hyprdrive::Config::configReady()) {
+            wl_event_source_timer_update(g_warmTimer, 500);
+            return 0;
+        }
+
         // Never while an overview is up: that is the moment being protected.
         if (!scrollOverviews().empty()) {
             wl_event_source_timer_update(g_warmTimer, 500);

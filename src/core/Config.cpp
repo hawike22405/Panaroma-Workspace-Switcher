@@ -108,6 +108,26 @@ static void registerConfigValuesFor() {
                                    SFloatValueOptions{.min = floatMin(0.1F), .max = 20.F}));
     addKey(makeShared<CIntValue>(KEY("workspace_gap"), "gap between overview workspaces", 40, SIntValueOptions{.min = 0}));
     addKey(makeShared<CStringValue>(KEY("layout"), "overview layout", Hyprlang::STRING{"vertical"}));
+    // PANORAMA OVERVIEW STYLE (user, 2026-12-30): grid (default) or panorama (curved ring).
+    // A new key rather than a third layout value because layout also drives axes and scrolling.
+    addKey(makeShared<CStringValue>(KEY("overview_style"), "overview visual style: grid or panorama", Hyprlang::STRING{"grid"}));
+    addKey(makeShared<CFloatValue>(KEY("panorama:curve"), "panorama ring curvature; 0 = flat, 1 = full curve", 1.0F,
+                                   SFloatValueOptions{.min = 0.F, .max = 1.F}));
+    addKey(makeShared<CFloatValue>(KEY("panorama:gap"), "space between cards in the ring (radians)", 0.04F,
+                                   SFloatValueOptions{.min = 0.F, .max = 0.5F}));
+    addKey(makeShared<CFloatValue>(KEY("panorama:zoom_out"), "camera pull-back from the ring", 0.45F,
+                                   SFloatValueOptions{.min = 0.F, .max = 1.F}));
+    addKey(makeShared<CFloatValue>(KEY("panorama:shrink"), "card shrink factor for side cards", 0.10F,
+                                   SFloatValueOptions{.min = 0.F, .max = 0.5F}));
+    addKey(makeShared<CFloatValue>(KEY("panorama:depth_fade"), "alpha fade for side cards based on angle", 0.60F,
+                                   SFloatValueOptions{.min = 0.F, .max = 1.F}));
+    addKey(makeShared<CFloatValue>(KEY("panorama:swipe_distance"), "finger travel (px) per card in the panorama swipe", 300.F,
+                                   SFloatValueOptions{.min = 50.F, .max = 1000.F}));
+    addKey(makeShared<CFloatValue>(KEY("panorama:commit_threshold"), "fraction of a card needed to commit to it", 0.20F,
+                                   SFloatValueOptions{.min = 0.F, .max = 0.5F}));
+    addKey(makeShared<CBoolValue>(KEY("panorama:wrap"), "endless ring (requires 4+ cards)", false));
+    addKey(makeShared<CIntValue>(KEY("panorama:live_neighbors"), "number of live-rendered neighbors on each side of front card", 1,
+                                  SIntValueOptions{.min = 0, .max = 5}));
     // The overview search's dictionary and translator (user, 2026-09-22). OFF by
     // default: they send what is typed to a third-party service, and a
     // compositor plugin must not start doing that on its own.
@@ -378,16 +398,20 @@ static void registerConfigValues() {
 void registerConfig() {
     registerLuaFunctions();
     registerConfigValues();
-    g_pluginKeysRegistered = true;
+    markConfigReady();
     HyprlandAPI::reloadConfig();
 }
 
 int getGestureDistance() {
+    if (!configReady())
+        return 200;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:gesture_distance");
     return std::max<int>(1, sc<int>(*VAL));
 }
 
 float getGestureDetent() {
+    if (!configReady())
+        return 0.35F;
     // Clamped again here rather than trusted from the key: |K| >= 1 makes the
     // warp non-monotonic, and a non-monotonic warp means the cards run backwards
     // mid-drag. Cheap insurance against a hand-edited hyprland.conf.
@@ -396,6 +420,8 @@ float getGestureDetent() {
 }
 
 bool getGestureDetentLabel() {
+    if (!configReady())
+        return true;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:gesture_detent_label");
     return *VAL != 0;
 }
@@ -426,36 +452,50 @@ uint64_t g_themeGeneration = 1;
 } // namespace ConfigPart
 
 float getScale() {
+    if (!configReady())
+        return 0.82F;
     static auto& VAL = valueRef<Hyprlang::FLOAT>("plugin:hyprdrive:scale");
     return std::clamp(sc<float>(*VAL), 0.1F, 0.9F);
 }
 
 float getOpenSpeed() {
+    if (!configReady())
+        return 2.6F;
     static auto& VAL = valueRef<Hyprlang::FLOAT>("plugin:hyprdrive:open_speed");
     return std::max(0.1F, sc<float>(*VAL));
 }
 
 float getCloseSpeed() {
+    if (!configReady())
+        return 1.9F;
     static auto& VAL = valueRef<Hyprlang::FLOAT>("plugin:hyprdrive:close_speed");
     return std::max(0.1F, sc<float>(*VAL));
 }
 
 int getWorkspaceGap() {
+    if (!configReady())
+        return 40;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:workspace_gap");
     return std::max<int>(0, sc<int>(*VAL));
 }
 
 bool getSearchDictionary() {
+    if (!configReady())
+        return false;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:dictionary");
     return *VAL != 0;
 }
 
 bool getSearchBrowseOnClick() {
+    if (!configReady())
+        return false;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:browse_on_click");
     return *VAL != 0;
 }
 
 bool getSearchTranslate() {
+    if (!configReady())
+        return false;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:translate");
     return *VAL != 0;
 }
@@ -477,12 +517,87 @@ std::string getSearchTerminal() {
 }
 
 ELayout getLayout() {
+    if (!configReady())
+        return ELayout::VERTICAL;
     static auto& VAL    = valueRef<std::string>("plugin:hyprdrive:layout");
     const auto   LAYOUT = *VAL;
     return LAYOUT == "horizontal" ? ELayout::HORIZONTAL : ELayout::VERTICAL;
 }
 
+std::string getOverviewStyle() {
+    if (!configReady())
+        return "grid";
+    static auto& VAL = valueRef<std::string>("plugin:hyprdrive:overview_style");
+    const auto& V = *VAL;
+    return V == "panorama" ? "panorama" : "grid";
+}
+
+float getPanoramaCurve() {
+    if (!configReady())
+        return 1.0F;
+    static auto& VAL = valueRef<Hyprlang::FLOAT>("plugin:hyprdrive:panorama:curve");
+    return std::clamp(sc<float>(*VAL), 0.F, 1.F);
+}
+
+float getPanoramaGap() {
+    if (!configReady())
+        return 0.04F;
+    static auto& VAL = valueRef<Hyprlang::FLOAT>("plugin:hyprdrive:panorama:gap");
+    return std::max(0.F, sc<float>(*VAL));
+}
+
+float getPanoramaZoomOut() {
+    if (!configReady())
+        return 0.45F;
+    static auto& VAL = valueRef<Hyprlang::FLOAT>("plugin:hyprdrive:panorama:zoom_out");
+    return std::clamp(sc<float>(*VAL), 0.F, 1.F);
+}
+
+float getPanoramaShrink() {
+    if (!configReady())
+        return 0.10F;
+    static auto& VAL = valueRef<Hyprlang::FLOAT>("plugin:hyprdrive:panorama:shrink");
+    return std::clamp(sc<float>(*VAL), 0.F, 0.5F);
+}
+
+float getPanoramaDepthFade() {
+    if (!configReady())
+        return 0.60F;
+    static auto& VAL = valueRef<Hyprlang::FLOAT>("plugin:hyprdrive:panorama:depth_fade");
+    return std::clamp(sc<float>(*VAL), 0.F, 1.F);
+}
+
+float getPanoramaSwipeDistance() {
+    if (!configReady())
+        return 300.F;
+    static auto& VAL = valueRef<Hyprlang::FLOAT>("plugin:hyprdrive:panorama:swipe_distance");
+    return std::max(50.F, sc<float>(*VAL));
+}
+
+float getPanoramaCommitThreshold() {
+    if (!configReady())
+        return 0.20F;
+    static auto& VAL = valueRef<Hyprlang::FLOAT>("plugin:hyprdrive:panorama:commit_threshold");
+    return std::clamp(sc<float>(*VAL), 0.F, 0.5F);
+}
+
+bool getPanoramaWrap() {
+    if (!configReady())
+        return false;
+    static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:panorama:wrap");
+    return *VAL != 0;
+}
+
+int getPanoramaLiveNeighbors() {
+    if (!configReady())
+        return 1;
+    static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:panorama:live_neighbors");
+    return std::clamp(sc<int>(*VAL), 0, 5);
+}
+
 bool getLeftHanded() {
+    if (!configReady())
+        return false;
     static auto& VAL         = valueRef<Hyprlang::INT>("plugin:hyprdrive:input:left_handed");
     const auto   LEFT_HANDED = sc<int>(*VAL);
     if (LEFT_HANDED <= 1)
@@ -493,11 +608,15 @@ bool getLeftHanded() {
 }
 
 int getDragMode() {
+    if (!configReady())
+        return 0;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:input:drag_mode");
     return std::clamp<int>(sc<int>(*VAL), 0, 1);
 }
 
 int getDragThreshold() {
+    if (!configReady())
+        return 10;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:input:drag_threshold");
     return std::max<int>(0, sc<int>(*VAL));
 }
@@ -520,6 +639,8 @@ float animElapsedMs(const Time::steady_tp& since) {
 }
 
 float getTouchpadScrollFactor() {
+    if (!configReady())
+        return 1.5F;
     static constexpr float OVERVIEWTOUCHPADSCROLLFACTOR = 1.5F;
 
     static auto& HOST = valueRef<Hyprlang::FLOAT>("input:touchpad:scroll_factor");
@@ -533,6 +654,8 @@ static EScrollAction defaultVerticalScrollAction(ELayout layout) {
 }
 
 EScrollAction getVerticalScrollAction(ELayout layout) {
+    if (!configReady())
+        return defaultVerticalScrollAction(layout);
     static auto& VAL  = valueRef<Hyprlang::INT>("plugin:hyprdrive:input:scrolling_mode");
     const auto   MODE = std::clamp<int>(sc<int>(*VAL), 0, 3);
 
@@ -553,16 +676,22 @@ EScrollAction getHorizontalScrollAction(ELayout layout) {
 }
 
 int getScrollEventDelay() {
+    if (!configReady())
+        return 200;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:input:scroll_event_delay");
     return std::max<int>(0, sc<int>(*VAL));
 }
 
 int getWallpaperMode() {
+    if (!configReady())
+        return 0;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:wallpaper");
     return std::clamp<int>(sc<int>(*VAL), 0, 2);
 }
 
 EBackdrop getBackdrop() {
+    if (!configReady())
+        return EBackdrop::OFF;
     static auto& VAL = valueRef<std::string>("plugin:hyprdrive:backdrop");
     const auto&  V   = *VAL;
     if (V == "off")
@@ -577,21 +706,29 @@ EBackdrop getBackdrop() {
 }
 
 bool getMissionControl() {
+    if (!configReady())
+        return true;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:mission_control");
     return *VAL != 0;
 }
 
 int getMissionControlGap() {
+    if (!configReady())
+        return 40;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:mission_control_gap");
     return std::max<int>(0, sc<int>(*VAL));
 }
 
 int getMissionControlReflowMs() {
+    if (!configReady())
+        return 300;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:mission_control_reflow_ms");
     return std::max<int>(0, sc<int>(*VAL));
 }
 
 ETileOrder getOverviewTileOrder() {
+    if (!configReady())
+        return OVERVIEW_TILE_ORDER_DEFAULT;
     static auto& VAL = valueRef<std::string>("plugin:hyprdrive:overview_tile_order");
     const auto&  V   = *VAL;
     if (V == "recent")
@@ -604,41 +741,57 @@ ETileOrder getOverviewTileOrder() {
 }
 
 bool getStrip() {
+    if (!configReady())
+        return true;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:strip");
     return *VAL != 0;
 }
 
 int getStripHeight() {
+    if (!configReady())
+        return 260;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:strip_height");
     return std::max<int>(0, sc<int>(*VAL));
 }
 
 int getStripMaxScreenPct() {
+    if (!configReady())
+        return 30;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:strip_max_screen_pct");
     return std::clamp<int>(sc<int>(*VAL), 1, 100);
 }
 
 int getStripGap() {
+    if (!configReady())
+        return 5;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:strip_gap");
     return std::max<int>(0, sc<int>(*VAL));
 }
 
 float getDragMiniScale() {
+    if (!configReady())
+        return 0.45F;
     static auto& VAL = valueRef<Hyprlang::FLOAT>("plugin:hyprdrive:drag_mini_scale");
     return std::clamp(sc<float>(*VAL), 0.05F, 1.F);
 }
 
 int getDragMiniMs() {
+    if (!configReady())
+        return 150;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:drag_mini_ms");
     return std::max<int>(0, sc<int>(*VAL));
 }
 
 int getDragRecentreMs() {
+    if (!configReady())
+        return 160;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:drag_recentre_ms");
     return std::max<int>(0, sc<int>(*VAL));
 }
 
 bool getScrollDesktops() {
+    if (!configReady())
+        return true;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:binds:scroll_desktops");
     return *VAL != 0;
 }
@@ -649,21 +802,29 @@ std::string getScrollDesktopsMods() {
 }
 
 bool getAnimateDesktopKeyboard() {
+    if (!configReady())
+        return true;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:animation:desktop_keyboard");
     return *VAL != 0;
 }
 
 bool getAnimateDesktopFocus() {
+    if (!configReady())
+        return true;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:animation:desktop_focus");
     return *VAL != 0;
 }
 
 bool getTapSuper() {
+    if (!configReady())
+        return false;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:tap_super");
     return *VAL != 0;
 }
 
 int getTapSuperTimeoutMs() {
+    if (!configReady())
+        return 250;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:tap_super_timeout_ms");
     return std::max<int>(0, sc<int>(*VAL));
 }
@@ -681,16 +842,22 @@ int getTapSuperTimeoutMs() {
 }
 
 int getShadowEnabled() {
+    if (!configReady())
+        return 0;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:shadow:enabled");
     return *VAL != 0 ? 1 : 0;
 }
 
 int getShadowRange() {
+    if (!configReady())
+        return -1;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:shadow:range");
     return sc<int>(*VAL);
 }
 
 int getShadowRenderPower() {
+    if (!configReady())
+        return -1;
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:shadow:render_power");
     return sc<int>(*VAL);
 }
@@ -699,6 +866,8 @@ int getShadowRenderPower() {
 // card and once per strip cell, and a CGradientValueData copy is a heap
 // allocation. nullptr means "not pinned" exactly as std::nullopt did.
 const ::Config::CGradientValueData* getShadowColor() {
+    if (!configReady())
+        return nullptr;
     constexpr auto NAME = "plugin:hyprdrive:shadow:color";
 
     // 0.57: setByUser is a `const bool*`; the pointer alone is always true.

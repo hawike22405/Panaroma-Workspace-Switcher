@@ -66,6 +66,34 @@ PHLWINDOW COverview::windowAtOverviewCursor(size_t* hoveredWorkspaceIdx) {
     return windowAtOverviewPoint(lastMousePosLocal, hoveredWorkspaceIdx);
 }
 
+// Panorama: check if point is over backdrop (empty space) rather than a card.
+// Returns true if the point is over the backdrop (empty space) in panorama mode.
+bool COverview::isPointOverBackdrop(const Vector2D& point) const {
+    if (!isPanoramaMode())
+        return false;
+
+    size_t activeIdx = activeWorkspaceIndex();
+    const auto MONITOR = pMonitor.lock();
+    if (!MONITOR)
+        return false;
+
+    const auto WORKSPACEPITCH = getWorkspaceRenderedPitch(MONITOR, scale->value(), layout);
+    for (size_t workspaceIdx = 0; workspaceIdx < images.size(); ++workspaceIdx) {
+        const auto& wimg = images[workspaceIdx];
+        if (!wimg || !wimg->pWorkspace)
+            continue;
+
+        const auto offset = workspaceOverviewOffset(workspaceIdx, activeIdx, WORKSPACEPITCH);
+        const auto workspaceBox = getOverviewWorkspaceBox(MONITOR, scale->value(), viewOffset->value(), offset, layout);
+
+        // Check if point is inside any card box
+        if (workspaceBox.containsPoint(point))
+            return false; // Point is over a card
+    }
+
+    return true; // Point is over backdrop (empty space)
+}
+
 // The tile as DRAWN -- grown by the hover ease, shrunk by the press ease -- so
 // the close button the user aims at and the circle that gets hit-tested are the
 // same circle.

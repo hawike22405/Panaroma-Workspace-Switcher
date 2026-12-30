@@ -1,6 +1,7 @@
 #pragma once
 
 #include "globals.hpp"
+#include "Lifecycle.hpp"
 #include <hyprland/src/helpers/time/Time.hpp>
 
 #include <hyprland/src/config/ConfigManager.hpp>
@@ -94,6 +95,17 @@ struct SKeyEqual {
 // the hash. Do NOT cache what a handle POINTS AT that way: that pointer moves.
 template <typename T>
 CConfigValue<T>& valueRef(const std::string_view name) {
+    // CONSTRUCTION BINDS, AND BINDING AN UNREGISTERED plugin: KEY ABORTS
+    // HYPRLAND (assertImpl in CConfigValue::bindInternal -- the 2026-09-29
+    // load crash-loop and the 2026-12-30 warmTick crash). While the lifecycle
+    // is not Ready, hand back an unbound dummy (good() == false) instead of
+    // constructing a handle: guarded callers (getValue, the Config.cpp
+    // getters) return their default without dereferencing it.
+    if (!Lifecycle::ready() && name.starts_with("plugin:")) {
+        static CConfigValue<T> dummy;
+        return dummy;
+    }
+
     static std::unordered_map<std::string, UP<CConfigValue<T>>, SKeyHash, SKeyEqual> values;
 
     if (const auto IT = values.find(name); IT != values.end())
@@ -105,17 +117,49 @@ CConfigValue<T>& valueRef(const std::string_view name) {
     return *IT->second;
 }
 
-// Set once registerConfigValues() has registered every plugin key. Before
-// that, binding a plugin: key ABORTS Hyprland (CConfigValue::bind) -- and a
-// plugin loaded at startup then aborts every login: 2026-09-29, a read of
-// plugin:hyprdrive:smooth_frames in PLUGIN_INIT crash-looped the session. So an
-// early read gets the type's empty value (and says so) instead of a crash.
+// THE LIFECYCLE (Lifecycle.hpp). Set once registerConfig() has registered every
+// plugin key; cleared the moment PLUGIN_EXIT begins. Before Ready -- and after
+// shutdown begins -- binding a plugin: key ABORTS Hyprland (CConfigValue::bind):
+// a read of plugin:hyprdrive:smooth_frames in PLUGIN_INIT crash-looped every
+// login on 2026-09-29, and warmTick -> search:terminal aborted a hot-swap on
+// 2026-12-30. So an early or late read gets the type's empty value (and says
+// so) instead of a crash. g_pluginKeysRegistered is kept for the call sites
+// that already read it; it now mirrors Lifecycle::ready() exactly and is only
+// ever written through the transitions below.
 inline bool g_pluginKeysRegistered = false;
 
+inline bool configReady() {
+    return Lifecycle::ready();
+}
+
+inline bool beginPluginInit() {
+    return Lifecycle::beginInit();
+}
+
+inline void markConfigReady() {
+    Lifecycle::markReady();
+    g_pluginKeysRegistered = Lifecycle::ready();
+}
+
+inline void beginConfigShutdown() {
+    Lifecycle::beginShutdown();
+    g_pluginKeysRegistered = false;
+}
+
+inline void markConfigStopped() {
+    Lifecycle::markStopped();
+    g_pluginKeysRegistered = false;
+}
+
+inline void markConfigFailed() {
+    Lifecycle::markFailed();
+    g_pluginKeysRegistered = false;
+}
+
 inline bool earlyPluginKey(const std::string_view name) {
-    if (g_pluginKeysRegistered || !name.starts_with("plugin:"))
+    if (Lifecycle::ready() || !name.starts_with("plugin:"))
         return false;
-    std::fprintf(stderr, "[hyprdrive] BUG: config key %.*s read before registration\n", sc<int>(name.size()), name.data());
+    std::fprintf(stderr, "[hyprdrive] BUG: config key %.*s read while lifecycle=%s (not ready)\n", sc<int>(name.size()), name.data(), Lifecycle::name(Lifecycle::state()));
     return true;
 }
 
@@ -246,6 +290,16 @@ float         getOpenSpeed();
 float         getCloseSpeed();
 int           getWorkspaceGap();
 ELayout       getLayout();
+std::string   getOverviewStyle();
+float         getPanoramaCurve();
+float         getPanoramaGap();
+float         getPanoramaZoomOut();
+float         getPanoramaShrink();
+float         getPanoramaDepthFade();
+float         getPanoramaSwipeDistance();
+float         getPanoramaCommitThreshold();
+bool          getPanoramaWrap();
+int           getPanoramaLiveNeighbors();
 int           getScrollEventDelay();
 bool          getLeftHanded();
 int           getDragMode();

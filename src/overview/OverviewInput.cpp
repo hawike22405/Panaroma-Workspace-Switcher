@@ -2,6 +2,7 @@
 #include "OverviewInternal.hpp"
 #include "DesktopSwitch.hpp"
 #include "HoverTarget.hpp"
+#include "FramePump.hpp"
 using namespace OvInternal; // opted in here rather than leaked from the header
 
 // For main.cpp's click dispatcher, which does not include OverviewInternal.hpp.
@@ -199,6 +200,31 @@ void COverview::onMouseMove(Vector2D, Event::SCallbackInfo& info) {
         if (pan.pointerDown)
             updateScrollingPan();
 
+        // Panorama mode: backdrop drag rotates ring
+        if (isPanoramaMode() && backdropDrag.pointerDown) {
+            const float delta = lastMousePosLocal.x - backdropDrag.startMouseLocal.x;
+            const float angleDelta = Hyprdrive::Panorama::fingerDeltaToAngle(
+                sc<float>(delta), panoramaConfig.swipeDistance, panoramaConfig.curve);
+            panoramaTargetAngle = backdropDrag.startAngle + angleDelta;
+
+            // Clamp to valid range
+            if (!panoramaConfig.wrap) {
+                const float maxAngle = (panoramaState.cards.size() - 1) * (panoramaConfig.gap + 2.F * Hyprdrive::Panorama::PI / panoramaState.cards.size());
+                panoramaTargetAngle = std::clamp(panoramaTargetAngle, 0.F, maxAngle);
+            } else {
+                const float totalAngle = panoramaState.cards.size() * (panoramaConfig.gap + 2.F * Hyprdrive::Panorama::PI / panoramaState.cards.size());
+                while (panoramaTargetAngle < 0.F) panoramaTargetAngle += totalAngle;
+                while (panoramaTargetAngle >= totalAngle) panoramaTargetAngle -= totalAngle;
+            }
+
+            // Smooth follow
+            const float LERP = 0.15F;
+            panoramaCurrentAngle += (panoramaTargetAngle - panoramaCurrentAngle) * LERP;
+
+            damage();
+            requestInputFrame();
+        }
+
 }
 
 void COverview::onTouchMove(ITouch::SMotionEvent, Event::SCallbackInfo& info) {
@@ -221,6 +247,14 @@ void COverview::onMouseButton(IPointer::SButtonEvent event, Event::SCallbackInfo
             searchPillPress(false);
             damage();
             requestInputFrame();
+
+            // Panorama mode: backdrop drag release
+            if (isPanoramaMode() && backdropDrag.pointerDown) {
+                backdropDrag.pointerDown = false;
+                Hyprdrive::FramePump::request(pMonitor.lock(), std::nullopt);
+                damage();
+                return;
+            }
         }
         auto       releasePointerGrab  = Hyprutils::Utils::CScopeGuard([this, RELEASESPOINTERGRAB] {
             if (RELEASESPOINTERGRAB && g_pointerGrabOverview == this)
@@ -236,6 +270,18 @@ void COverview::onMouseButton(IPointer::SButtonEvent event, Event::SCallbackInfo
 
         if (event.state == WL_POINTER_BUTTON_STATE_PRESSED)
             g_pointerGrabOverview = this;
+
+        // Panorama mode: backdrop drag press (left click on empty space rotates ring)
+        if (isPanoramaMode() && event.state == WL_POINTER_BUTTON_STATE_PRESSED && event.button == BTN_LEFT) {
+            if (isPointOverBackdrop(lastMousePosLocal)) {
+                backdropDrag.pointerDown = true;
+                backdropDrag.startMouseLocal = lastMousePosLocal;
+                backdropDrag.startAngle = panoramaCurrentAngle;
+                info.cancelled = true;
+                g_pointerGrabOverview = this;
+                return;
+            }
+        }
 
         info.cancelled = true;
         Config::Actions::state()->m_lastMouseCode = event.button;
@@ -604,6 +650,38 @@ void COverview::onMouseAxis(IPointer::SAxisEvent e, Event::SCallbackInfo& info) 
 
         info.cancelled = true;
 
+        // Panorama mode: handle wheel for ring rotation
+        if (isPanoramaMode()) {
+            if (e.source == WL_POINTER_AXIS_SOURCE_WHEEL) {
+                if (e.delta == 0.0)
+                    return;
+                if (!scrollStepAllowed(e.timeMs))
+                    return;
+
+                // One notch = one card step
+                const float angleDelta = (e.delta > 0 ? 1.F : -1.F) * (panoramaConfig.gap + 2.F * Hyprdrive::Panorama::PI / std::max<size_t>(1, panoramaState.cards.size()));
+                panoramaTargetAngle += angleDelta;
+
+                // Clamp to valid range
+                if (!panoramaConfig.wrap) {
+                    const float maxAngle = (panoramaState.cards.size() - 1) * (panoramaConfig.gap + 2.F * Hyprdrive::Panorama::PI / panoramaState.cards.size());
+                    panoramaTargetAngle = std::clamp(panoramaTargetAngle, 0.F, maxAngle);
+                } else {
+                    const float totalAngle = panoramaState.cards.size() * (panoramaConfig.gap + 2.F * Hyprdrive::Panorama::PI / panoramaState.cards.size());
+                    while (panoramaTargetAngle < 0.F) panoramaTargetAngle += totalAngle;
+                    while (panoramaTargetAngle >= totalAngle) panoramaTargetAngle -= totalAngle;
+                }
+
+                // Smooth follow
+                const float LERP = 0.15F;
+                panoramaCurrentAngle += (panoramaTargetAngle - panoramaCurrentAngle) * LERP;
+
+                // Request frame for settle animation
+                Hyprdrive::FramePump::request(pMonitor.lock(), std::nullopt);
+                damage();
+            }
+            return;
+        }
 
         const auto ACTION = e.axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL ? Hyprdrive::Config::getHorizontalScrollAction(layout) :
                                                                           Hyprdrive::Config::getVerticalScrollAction(layout);

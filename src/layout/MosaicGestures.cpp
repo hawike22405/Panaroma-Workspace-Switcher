@@ -1220,6 +1220,12 @@ namespace Hyprdrive::Mosaic {
     }
 
     void onMove(bool blocked) {
+        // Lifecycle gate (2026-12-30 crash #2): mouse-move hooks are installed
+        // before registration completes and outlive it into PLUGIN_EXIT; the
+        // callees below read plugin: keys (mods, canvas options). Outside
+        // Ready there is nothing to hover -- return before touching config.
+        if (!Hyprdrive::Config::configReady())
+            return;
         watchCanvasKeys();
         hoverRefresh(blocked);
         superMove(blocked);

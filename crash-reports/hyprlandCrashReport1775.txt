@@ -1,0 +1,188 @@
+--------------------------------------------
+   Hyprland Crash Report
+--------------------------------------------
+Sorry, didn't mean to...
+
+Hyprland received signal 11(SEGV)
+Version: 11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947
+Tag: v0.57.2
+Date: Mon Nov 9 11:05:46 2026
+Flags:
+
+Hyprland seems to be running with plugins. This crash might not be Hyprland's fault.
+Plugins:
+	hyprglass (Hyprnux) 1.3.0
+	dynamic-cursors (Virt) 0.1
+	keysounds (Ryoku) 1.0
+	hyprdrive (Vaxry, yayuuu, dragos, Ryoku) panorama-wip1
+
+
+System info:
+	System name: Linux
+	Node name: ryoku
+	Release: 7.4.0-6-cachyos
+	Version: #1 SMP PREEMPT_DYNAMIC Sat, 26 Dec 2026 14:00:02 +0000
+
+GPU:
+	01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GA107BM / GN20-P0-R-K2 [GeForce RTX 3050 6GB Laptop GPU] [10de:25ec] (rev a1) (prog-if 00 [VGA controller])
+
+
+os-release:
+	NAME="CachyOS Linux"
+	PRETTY_NAME="CachyOS"
+	ID=cachyos
+	ID_LIKE=arch
+	BUILD_ID=rolling
+	ANSI_COLOR="38;2;23;147;209"
+	HOME_URL="https://cachyos.org/"
+	DOCUMENTATION_URL="https://wiki.cachyos.org/"
+	SUPPORT_URL="https://discuss.cachyos.org/"
+	BUG_REPORT_URL="https://github.com/cachyos"
+	PRIVACY_POLICY_URL="https://terms.archlinux.org/docs/privacy-policy/"
+	LOGO=cachyos
+
+Libraries:
+Hyprgraphics: built against 0.9.0, system has 0.9.0
+Hyprutils: built against 0.14.5, system has 0.14.5
+Hyprcursor: built against 0.1.14, system has 0.1.14
+Hyprlang: built against 0.6.8, system has 0.6.8
+Aquamarine: built against 0.16.0, system has 0.16.0
+
+Backtrace:
+	#0 | Hyprland(_Z12getBacktracev+0x80) [0x5651abf56e20]
+		getBacktrace()
+		??:?
+	#1 | Hyprland(_ZN13CrashReporter18createAndSaveCrashEi+0xa78) [0x5651abe83ed8]
+		CrashReporter::createAndSaveCrash(int)
+		??:?
+	#2 | Hyprland(+0x411c66) [0x5651abdafc66]
+		std::vformat[abi:cxx11](std::basic_string_view<char, std::char_traits<char> >, std::basic_format_args<std::basic_format_context<std::__format::_Sink_iter<char>, char> >)
+		??:?
+	#3 | /usr/lib/libc.so.6(+0x44270) [0x7f0226044270]
+		??
+		??:0
+	#4 | Hyprland(_ZN6Render2GL15CHyprOpenGLImpl19renderRoundedShadowERNS_14CRenderContextERKN9Hyprutils4Math4CBoxEifiRKN6Config18CGradientValueDataESC_ffRKNS_25SWindowRenderPresentationE+0x283) [0x5651ac3758e3]
+		Render::GL::CHyprOpenGLImpl::renderRoundedShadow(Render::CRenderContext&, Hyprutils::Math::CBox const&, int, float, int, Config::CGradientValueData const&, Config::CGradientValueData const&, float, float, Render::SWindowRenderPresentation const&)
+		??:?
+	#5 | Hyprland(_ZN6Render2GL15CHyprOpenGLImpl19renderRoundedShadowERNS_14CRenderContextERKN9Hyprutils4Math4CBoxEifiRKN6Config18CGradientValueDataEfRKNS_25SWindowRenderPresentationE+0x60) [0x5651ac3769c0]
+		Render::GL::CHyprOpenGLImpl::renderRoundedShadow(Render::CRenderContext&, Hyprutils::Math::CBox const&, int, float, int, Config::CGradientValueData const&, float, Render::SWindowRenderPresentation const&)
+		??:?
+	#6 | /home/sp/.local/lib/hyprland/plugins/hyprdrive.so(_ZN26COverviewShadowPassElement4drawERN6Render14CRenderContextE+0x624) [0x7f01edc5a9f4]
+		Config::Lua::CLuaEventHandler::registerEvent(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, Config::Lua::CLuaRef&&)
+		??:?
+	#7 | Hyprland(_ZN6Render16IElementRenderer10drawCustomERNS_14CRenderContextEN9Hyprutils6Memory12CWeakPointerI12IPassElementEERKNS3_4Math7CRegionE+0x67) [0x5651ac65f287]
+		Render::IElementRenderer::drawCustom(Render::CRenderContext&, Hyprutils::Memory::CWeakPointer<IPassElement>, Hyprutils::Math::CRegion const&)
+		??:?
+	#8 | Hyprland(_ZN6Render16IElementRenderer11drawElementERNS_14CRenderContextEN9Hyprutils6Memory12CWeakPointerI12IPassElementEERKNS3_4Math7CRegionE+0x8d1) [0x5651ac65ebe1]
+		Render::IElementRenderer::drawElement(Render::CRenderContext&, Hyprutils::Memory::CWeakPointer<IPassElement>, Hyprutils::Math::CRegion const&)
+		??:?
+	#9 | Hyprland(_ZN6Render13IHyprRenderer4drawERNS_14CRenderContextEN9Hyprutils6Memory12CWeakPointerI12IPassElementEERKNS3_4Math7CRegionE+0xaf) [0x5651ac3b0f5f]
+		Render::IHyprRenderer::draw(Render::CRenderContext&, Hyprutils::Memory::CWeakPointer<IPassElement>, Hyprutils::Math::CRegion const&)
+		??:?
+	#10 | Hyprland(_ZN6Render11CRenderPass6renderERNS_14CRenderContextERKN9Hyprutils4Math7CRegionE+0x1385) [0x5651ac430065]
+		Render::CRenderPass::render(Render::CRenderContext&, Hyprutils::Math::CRegion const&)
+		??:?
+	#11 | /home/sp/.local/lib/hyprland/plugins/hyprdrive.so(_ZN14OverviewRender9flushPassEN9Hyprutils6Memory14CSharedPointerIN7Monitor8CMonitorEEE+0xc6) [0x7f01edc5da36]
+		Config::Lua::CLuaEventHandler::dispatch(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, int, std::function<void (lua_State*)> const&)
+		??:?
+	#12 | /home/sp/.local/lib/hyprland/plugins/hyprdrive.so(_ZN14OverviewWindow20renderOverviewWindowERKNS_13SRenderParamsE+0x2470) [0x7f01edcdf480]
+		Debug::CMonitorOverlay::rebuildCache()
+		??:?
+	#13 | /home/sp/.local/lib/hyprland/plugins/hyprdrive.so(_ZN9COverview16renderWindowLiveEN9Hyprutils6Memory14CSharedPointerIN7Monitor8CMonitorEEENS2_IN7Desktop4View7CWindowEEERKNS0_4Math4CBoxEfRKNSt6chrono10time_pointINSE_3_V212steady_clockENSE_8durationIlSt5ratioILl1ELl1000000000EEEEEEPSC_bfb+0x285) [0x7f01edbbc1b5]
+		main
+		??:?
+	#14 | /home/sp/.local/lib/hyprland/plugins/hyprdrive.so(+0x3c2bba) [0x7f01edbc2bba]
+		main
+		??:?
+	#15 | /home/sp/.local/lib/hyprland/plugins/hyprdrive.so(+0x3c39ec) [0x7f01edbc39ec]
+		main
+		??:?
+	#16 | /home/sp/.local/lib/hyprland/plugins/hyprdrive.so(_ZN9COverview19renderWorkspaceLiveEN9Hyprutils6Memory14CSharedPointerIN7Monitor8CMonitorEEEmmffiRKNSt6chrono10time_pointINS6_3_V212steady_clockENS6_8durationIlSt5ratioILl1ELl1000000000EEEEEE+0x7e7) [0x7f01edbc4427]
+		main
+		??:?
+	#17 | /home/sp/.local/lib/hyprland/plugins/hyprdrive.so(+0x3d0008) [0x7f01edbd0008]
+		main
+		??:?
+	#18 | /home/sp/.local/lib/hyprland/plugins/hyprdrive.so(_ZN9Hyprdrive8Panorama14renderCardToFBEmN9Hyprutils6Memory14CSharedPointerIN7Monitor8CMonitorEEERKNSt6chrono10time_pointINS7_3_V212steady_clockENS7_8durationIlSt5ratioILl1ELl1000000000EEEEEERKNS0_13PanoramaStateERKNS0_16ProjectionParamsERKSt8functionIFvmNS3_IN6Render12IFramebufferEEEEE+0xf2) [0x7f01edcc3f22]
+		Config::Values::getConfigValues()
+		??:?
+	#19 | /home/sp/.local/lib/hyprland/plugins/hyprdrive.so(_ZN9Hyprdrive8Panorama12drawPanoramaERN6Render14CRenderContextERKNS0_13PanoramaStateERKNS0_16ProjectionParamsEffN9Hyprutils6Memory14CSharedPointerIN7Monitor8CMonitorEEERKNSt6chrono10time_pointINSG_3_V212steady_clockENSG_8durationIlSt5ratioILl1ELl1000000000EEEEEERKSt8functionIFvmNSC_INS1_12IFramebufferEEEEE+0x345) [0x7f01edcc4ec5]
+		Config::Values::getConfigValues()
+		??:?
+	#20 | /home/sp/.local/lib/hyprland/plugins/hyprdrive.so(_ZN9COverview14renderPanoramaEN9Hyprutils6Memory14CSharedPointerIN7Monitor8CMonitorEEERKNSt6chrono10time_pointINS6_3_V212steady_clockENS6_8durationIlSt5ratioILl1ELl1000000000EEEEEE+0x22e) [0x7f01edbd078e]
+		main
+		??:?
+	#21 | /home/sp/.local/lib/hyprland/plugins/hyprdrive.so(_ZN9COverview6renderEv+0xbb0) [0x7f01edbd5270]
+		main
+		??:?
+	#22 | /home/sp/.local/lib/hyprland/plugins/hyprdrive.so(_ZN12PluginDetail17hkRenderWorkspaceEPvRN6Render14CRenderContextEN9Hyprutils6Memory14CSharedPointerIN7Monitor8CMonitorEEENS6_IN9Workspace12CHLWorkspaceEEERKNSt6chrono10time_pointINSD_3_V212steady_clockENSD_8durationIlSt5ratioILl1ELl1000000000EEEEEERKNS4_4Math4CBoxE+0x34c) [0x7f01eda1febc]
+		std::__throw_bad_any_cast()
+		??:?
+	#23 | Hyprland(_ZN6Render13CMonitorScene4drawERNS_14CRenderContextERKNSt6chrono10time_pointINS3_3_V212steady_clockENS3_8durationIlSt5ratioILl1ELl1000000000EEEEEE+0x2ac) [0x5651ac43581c]
+		Render::CMonitorScene::draw(Render::CRenderContext&, std::chrono::time_point<std::chrono::_V2::steady_clock, std::chrono::duration<long, std::ratio<1l, 1000000000l> > > const&)
+		??:?
+	#24 | Hyprland(_ZN6Render13IHyprRenderer13renderMonitorEN9Hyprutils6Memory14CSharedPointerIN7Monitor8CMonitorEEEb+0x204b) [0x5651ac3be28b]
+		Render::IHyprRenderer::renderMonitor(Hyprutils::Memory::CSharedPointer<Monitor::CMonitor>, bool)
+		??:?
+	#25 | Hyprland(_ZN7Monitor22CMonitorFrameScheduler11onSyncFiredEv+0x181) [0x5651ac121651]
+		Monitor::CMonitorFrameScheduler::onSyncFired()
+		??:?
+	#26 | Hyprland(_ZN17CEventLoopManager12onFdReadableEP15SReadableWaiter+0x142) [0x5651ac07fb72]
+		CEventLoopManager::onFdReadable(SReadableWaiter*)
+		??:?
+	#27 | Hyprland(+0x6e1d33) [0x5651ac07fd33]
+		CEventLoopManager::onFdReadable(SReadableWaiter*)
+		??:?
+	#28 | /usr/lib/libwayland-server.so.0(wl_event_loop_dispatch+0x292) [0x7f0227e3e612]
+		??
+		??:0
+	#29 | /usr/lib/libwayland-server.so.0(wl_display_run+0x27) [0x7f0227e40cc7]
+		??
+		??:0
+	#30 | Hyprland(_ZN17CEventLoopManager9enterLoopEv+0x2f2) [0x5651ac07f7d2]
+		CEventLoopManager::enterLoop()
+		??:?
+	#31 | Hyprland(main+0x1185) [0x5651abc5dae5]
+		main
+		??:?
+	#32 | /usr/lib/libc.so.6(+0x27d4e) [0x7f0226027d4e]
+		??
+		??:0
+	#33 | /usr/lib/libc.so.6(__libc_start_main+0x8b) [0x7f0226027e8b]
+		??
+		??:0
+	#34 | Hyprland(_start+0x25) [0x5651abd97e65]
+		_start
+		??:?
+
+
+Log tail:
+DEBUG from aquamarine ]: [libinput] event7  - gesture: [3fg] event GESTURE_STATE_UNKNOWN → GESTURE_EVENT_SWIPE_START → GESTURE_STATE_SWIPE_START
+DEBUG from aquamarine ]: [libinput] event7  - gesture: [3fg] state GESTURE_STATE_UNKNOWN → GESTURE_STATE_SWIPE_START → GESTURE_STATE_SWIPE
+DEBUG from aquamarine ]: [libinput] event7  - button state: touch 0 from BUTTON_STATE_AREA    event BUTTON_EVENT_UP          to BUTTON_STATE_NONE   
+DEBUG from aquamarine ]: [libinput] event7  - button state: touch 1 from BUTTON_STATE_AREA    event BUTTON_EVENT_UP          to BUTTON_STATE_NONE   
+DEBUG from aquamarine ]: [libinput] event7  - button state: touch 2 from BUTTON_STATE_AREA    event BUTTON_EVENT_UP          to BUTTON_STATE_NONE   
+DEBUG from aquamarine ]: [libinput] event7  - gesture: [3fg] event GESTURE_STATE_SWIPE → GESTURE_EVENT_END → GESTURE_STATE_NONE
+DEBUG from aquamarine ]: [libinput] event7  - tap: touch 2 (TOUCH_END), tap state TAP_STATE_DEAD → TAP_EVENT_RELEASE → TAP_STATE_IDLE
+DEBUG from aquamarine ]: [libinput] event7  - button state: touch 0 from BUTTON_STATE_NONE    event BUTTON_EVENT_IN_AREA     to BUTTON_STATE_AREA   
+DEBUG from aquamarine ]: [libinput] event7  - button state: touch 1 from BUTTON_STATE_NONE    event BUTTON_EVENT_IN_AREA     to BUTTON_STATE_AREA   
+DEBUG from aquamarine ]: [libinput] event7  - tap: touch 0 (TOUCH_BEGIN), tap state TAP_STATE_IDLE → TAP_EVENT_TOUCH → TAP_STATE_TOUCH
+DEBUG from aquamarine ]: [libinput] event7  - tap: touch 1 (TOUCH_BEGIN), tap state TAP_STATE_TOUCH → TAP_EVENT_TOUCH → TAP_STATE_TOUCH_2
+DEBUG from aquamarine ]: [libinput] event7  - gesture: [2fg] event GESTURE_STATE_NONE → GESTURE_EVENT_FINGER_DETECTED → GESTURE_STATE_UNKNOWN
+DEBUG from aquamarine ]: [libinput] event7  - gesture: [2fg] state GESTURE_STATE_NONE → GESTURE_STATE_UNKNOWN
+DEBUG from aquamarine ]: [libinput] event7  - button state: touch 2 from BUTTON_STATE_NONE    event BUTTON_EVENT_IN_AREA     to BUTTON_STATE_AREA   
+DEBUG from aquamarine ]: [libinput] event7  - gesture: [3fg] event GESTURE_STATE_UNKNOWN → GESTURE_EVENT_RESET → GESTURE_STATE_NONE
+DEBUG from aquamarine ]: [libinput] event7  - tap: touch 2 (TOUCH_BEGIN), tap state TAP_STATE_TOUCH_2 → TAP_EVENT_TOUCH → TAP_STATE_TOUCH_3
+DEBUG from aquamarine ]: [libinput] event7  - gesture: [3fg] event GESTURE_STATE_NONE → GESTURE_EVENT_FINGER_DETECTED → GESTURE_STATE_UNKNOWN
+DEBUG from aquamarine ]: [libinput] event7  - gesture: [3fg] state GESTURE_STATE_NONE → GESTURE_STATE_UNKNOWN
+DEBUG from aquamarine ]: [libinput] event7  - tap: touch 1 (TOUCH_UPDATE), tap state TAP_STATE_TOUCH_3 → TAP_EVENT_MOTION → TAP_STATE_DEAD
+DEBUG from aquamarine ]: [libinput] event7  - gesture: [3fg] event GESTURE_STATE_UNKNOWN → GESTURE_EVENT_SWIPE_START → GESTURE_STATE_SWIPE_START
+DEBUG from aquamarine ]: [libinput] event7  - gesture: [3fg] state GESTURE_STATE_UNKNOWN → GESTURE_STATE_SWIPE_START → GESTURE_STATE_SWIPE
+DEBUG from aquamarine ]: [libinput] event7  - button state: touch 2 from BUTTON_STATE_AREA    event BUTTON_EVENT_UP          to BUTTON_STATE_NONE   
+DEBUG from aquamarine ]: [libinput] event7  - button state: touch 0 from BUTTON_STATE_AREA    event BUTTON_EVENT_UP          to BUTTON_STATE_NONE   
+DEBUG from aquamarine ]: [libinput] event7  - button state: touch 1 from BUTTON_STATE_AREA    event BUTTON_EVENT_UP          to BUTTON_STATE_NONE   
+DEBUG from aquamarine ]: [libinput] event7  - gesture: [3fg] event GESTURE_STATE_SWIPE → GESTURE_EVENT_END → GESTURE_STATE_NONE
+DEBUG from aquamarine ]: [libinput] event7  - tap: touch 1 (TOUCH_END), tap state TAP_STATE_DEAD → TAP_EVENT_RELEASE → TAP_STATE_IDLE
+DEBUG from aquamarine ]: [libinput] event18 - OnePlus Nord Buds 3 Pro (AVRCP): is tagged by udev as: Keyboard
+DEBUG from aquamarine ]: [libinput] event18 - OnePlus Nord Buds 3 Pro (AVRCP): device is a keyboard
+DEBUG from aquamarine ]: libinput: New device OnePlus Nord Buds 3 Pro (AVRCP): 688-0

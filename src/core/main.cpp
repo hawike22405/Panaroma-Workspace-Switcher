@@ -1,8 +1,12 @@
 #include "PluginParts.hpp"
 #include "FunctionHooks.hpp"
+#include "PluginMaps.hpp"
 #include "WindowPlacement.hpp"
 #include "Workers.hpp"
 #include "TerminateLog.hpp"
+#include <dlfcn.h>
+#include <fstream>
+#include <iterator>
 #include <hyprland/src/layout/target/WindowTarget.hpp>
 #include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
 using namespace PluginDetail;
@@ -164,6 +168,38 @@ uint32_t            g_tapCtrlLastTapMs  = 0;
 APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     HYPRDRIVE_HANDLE = handle;
 
+    // Lifecycle first (Lifecycle.hpp): until registerConfig() marks Ready, no
+    // callback may touch configuration -- binding an unregistered plugin: key
+    // aborts Hyprland. A second INIT on a live image is refused outright.
+    if (!Hyprdrive::Config::beginPluginInit()) {
+        failNotif("Hyprdrive already initializing/running in this image; refusing a second PLUGIN_INIT");
+        throw std::runtime_error("[hyprdrive] duplicate PLUGIN_INIT");
+    }
+
+    // DUPLICATE-INSTANCE GUARD (2026-12-30 dual-load crash: ~/.local copy and
+    // /usr/lib copy mapped into one process, each blind to the other, both
+    // contending on plugin:hyprdrive:* until a mouse move aborted the
+    // compositor). /proc/self/maps sees every copy from either one, which a
+    // process-local flag cannot. Checked before ANY hook, key or callback is
+    // registered; a foreign hyprdrive.so means this load is refused the same
+    // way a version mismatch is (throw -> Hyprland rejects the load, the
+    // running copy keeps working).
+    {
+        Dl_info     info{};
+        std::string ownPath;
+        if (dladdr(reinterpret_cast<void*>(&PLUGIN_INIT), &info) && info.dli_fname)
+            ownPath = info.dli_fname;
+        std::ifstream maps{"/proc/self/maps"};
+        const std::string mapsText{std::istreambuf_iterator<char>{maps}, std::istreambuf_iterator<char>{}};
+        if (!ownPath.empty() && !mapsText.empty()) {
+            if (auto foreign = Hyprdrive::PluginMaps::findForeign(mapsText, ownPath); foreign) {
+                Hyprdrive::Config::markConfigFailed();
+                failNotif("Another Hyprdrive is already loaded (" + *foreign + "); refusing to load a second copy");
+                throw std::runtime_error("[hyprdrive] duplicate plugin instance already loaded from " + *foreign);
+            }
+        }
+    }
+
     // Every worker thread is started through Workers (Workers.hpp). Accepting
     // again matters only to an image an earlier unload had to keep loaded.
     Hyprdrive::Workers::setLog([](const std::string& line) { Log::logger->log(Log::ERR, Log::logFnName(), "{}", line); });
@@ -180,9 +216,15 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     const std::string CLIENT_HASH = __hyprland_api_get_client_hash();
 
     if (HASH != CLIENT_HASH) {
+        Hyprdrive::Config::markConfigFailed();
         failNotif("Version mismatch (headers ver is not equal to running hyprland ver)");
         throw std::runtime_error("[he] Version mismatch");
     }
+
+    // The build's own identity, next to the running one it just matched: the
+    // first line to ask for after any "Version mismatch" banner (the package
+    // on disk and the running compositor parted ways on 2026-12-30).
+    Log::logger->log(Log::INFO, "[hyprdrive] build {} abi {} (running {})", SCROLLOVERVIEW_VERSION, HYPRDRIVE_BUILD_ABI, CLIENT_HASH);
 
     g_pScrollRenderWorkspaceHook = Hyprdrive::FunctionHooks::required("main", "renderWorkspace", {"IHyprRenderer::renderWorkspace(Render::CRenderContext&, Hyprutils::Memory::CSharedPointer<Monitor::CMonitor>,"}, rc<void*>(hkRenderWorkspace));
 
@@ -230,6 +272,12 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     // CConfigValue::bind -- which is exactly how 2026-09-29's build crash-looped
     // every login. The config.reloaded hook and every overview open apply it.
     g_pRenderPreHook = Event::bus()->m_events.render.pre.listen([](PHLMONITOR monitor) {
+        // Lifecycle gate: hooks are installed long before registerConfig()
+        // marks Ready, and callbacks outlive Ready into PLUGIN_EXIT. Outside
+        // Ready nothing here may run -- several callees read plugin: keys.
+        if (!Hyprdrive::Config::configReady())
+            return;
+
         // Throttled inside to a few stat()s every couple of seconds.
         AppSearch::pollForChanges();
 
@@ -417,10 +465,13 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     // Its keys exist now: the overview's tile order (also on every reload).
     OvInternal::gridTileOrderReload();
     // Plain function pointers: SearchBackend.cpp is linked into host tests that
-    // have no Config (SearchBackend.hpp SHost).
+    // have no Config (SearchBackend.hpp SHost). The lifecycle gate lives HERE,
+    // not in SearchBackend.cpp: outside Ready both callbacks return empty
+    // without touching configuration (2026-12-30 warmTick crash path), and
+    // getValue() itself is lifecycle-guarded as the second line of defence.
     SearchBackend::setHost({
-        .terminalTemplate = [] { return Hyprdrive::Config::getSearchTerminal(); },
-        .appTerminal      = [] { return Hyprdrive::Config::getTerminal(); },
+        .terminalTemplate = [] { return Hyprdrive::Config::configReady() ? Hyprdrive::Config::getSearchTerminal() : std::string{}; },
+        .appTerminal      = [] { return Hyprdrive::Config::configReady() ? Hyprdrive::Config::getTerminal() : std::string{}; },
     });
     // A search never starts a GNOME search provider's app behind the user's
     // back: a running one still answers (SearchProviders.hpp setActivation).
@@ -514,6 +565,15 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
+    // Lifecycle latch FIRST (Lifecycle.hpp): from here on no callback, timer
+    // or worker may start new work or touch configuration, and the warm
+    // timer -- the one that aborted a hot-swap through search:terminal on
+    // 2026-12-30 -- is stopped before anything else can re-enter it. It used
+    // to stop near the end of this function, after overviews and workers had
+    // already been torn down around it.
+    Hyprdrive::Config::beginConfigShutdown();
+    OverviewRender::stopIconWarmer();
+
     // Before any module's shutdown: no new worker starts from here on, every
     // worker is asked to stop, and the joins below share one deadline
     // (Workers.hpp: one that misses it is left running in code kept loaded).
@@ -609,7 +669,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
     Hyprdrive::FlightBlur::shutdown();
     // No window may keep a transformer whose code is about to be unmapped.
     Hyprdrive::FlightBlur::detachAll();
-    OverviewRender::stopIconWarmer();
+    // (The icon warmer already stopped at the top of PLUGIN_EXIT.)
     // Nothing may stay held once the hook goes with the plugin.
     Hyprdrive::ConfigureHold::flush();
     Hyprdrive::XGeometry::shutdown();
@@ -669,6 +729,11 @@ APICALL EXPORT void PLUGIN_EXIT() {
     // Whatever no module joined, within the same deadline. No
     // thread of ours may outlive this function in code about to be unmapped.
     Hyprdrive::Workers::finishShutdown();
+
+    // Teardown complete: a hyprpm in-process reload may beginInit() again from
+    // Stopped. Set BEFORE the reload below so nothing the reload re-enters can
+    // still read configuration as Ready.
+    Hyprdrive::Config::markConfigStopped();
 
     HyprlandAPI::reloadConfig(); // re-adds built-in gestures cleared above
 

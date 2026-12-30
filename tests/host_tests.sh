@@ -98,6 +98,8 @@ run debug_gesture_test tests/unit/debug_gesture_test.cpp
 run debug_paths_test tests/unit/debug_paths_test.cpp
 run workers_test tests/unit/workers_test.cpp src/core/Workers.cpp -pthread
 run terminate_log_test tests/unit/terminate_log_test.cpp src/debug/TerminateLog.cpp
+run lifecycle_test tests/unit/lifecycle_test.cpp
+run plugin_maps_test tests/unit/plugin_maps_test.cpp
 run demangle_test tests/unit/demangle_test.cpp
 run overview_gesture_decision_test tests/unit/overview_gesture_decision_test.cpp
 run overview_close_decision_test tests/unit/overview_close_decision_test.cpp

@@ -111,6 +111,10 @@ static const Native::FResolve& cachedResolver() {
 }
 
 // The terminal an agent opens in off Omarchy (NativeSearch.hpp, chooseTerminal).
+// Lifecycle note: this file must not depend on Config (host tests link it
+// standalone). The not-Ready gate lives in the host callbacks registered in
+// main.cpp (they return empty outside Ready) and in warmTick itself; through
+// them, search:terminal is never read while the lifecycle is not Ready.
 static Native::STerminal agentTerminal() {
     const std::string SEARCH = g_host.terminalTemplate ? g_host.terminalTemplate() : std::string{};
     const std::string APP    = g_host.appTerminal ? g_host.appTerminal() : std::string{};

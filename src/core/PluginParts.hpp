@@ -95,6 +95,7 @@ using namespace Hyprutils::String;
 #include <hyprland/src/layout/target/Target.hpp>
 #include "Minimize.hpp"
 #include "PluginVersion.hpp"
+#include "BuildManifest.hpp"
 #include "Overview.hpp"
 #include "SearchSession.hpp"
 #include "OverviewGesture.hpp"

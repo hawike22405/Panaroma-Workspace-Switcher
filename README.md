@@ -85,3 +85,64 @@ source.
 
 BSD 3-Clause, as upstream ([LICENSE](LICENSE)): a fork of
 [Hyprdrive](https://github.com/dragosol/Hyprdrive) by dragos and contributors.
+
+## Installing Panorama
+
+The installer is transactional and Ryoku-aware. It derives three ABIs — the
+**running** compositor's, the **installed** headers' (what the next login gets),
+and the **artifact's** (from the build manifest written at link time) — and
+acts only on their combination. It never creates a second `hl.plugin.load`,
+never edits inside Ryoku's `-- ryoku-hyprdrive:begin/end` block, and never
+loads, unloads or reloads anything in the running session. (Both mistakes
+crashed the session on 2026-12-30; see [docs/ABI-COMPATIBILITY.md](docs/ABI-COMPATIBILITY.md).)
+
+```sh
+make                         # hyprdrive.so + hyprdrive.manifest.json, symcheck, tests
+bash scripts/install.sh      # stage for next login, or activate when all three ABIs match
+bash scripts/install.sh --dry-run   # report the decision, change nothing
+bash scripts/status.sh       # running / installed / local / packaged + load scan
+bash scripts/reinstall.sh    # make + install (no live plugin surgery)
+bash scripts/install.sh --uninstall # remove local build, Ryoku sync restores packaged
+```
+
+- **All three ABIs match** → the local build is installed, Ryoku's sync selects
+  it as the single load, and the guarded panorama config block is added. Reload
+  the config yourself (`hyprctl reload`) or log out/in to pick it up.
+- **Running ≠ installed** (e.g. a package transaction half-applied) → the build
+  is *staged* only: files + ABI receipt installed, nothing switched, and the
+  installer says so. Log out/in, then run `bash scripts/install.sh --activate`.
+- **Artifact ≠ installed headers** → refused before anything changes; rebuild
+  with `make clean && make`.
+- **More than one active load declaration** → refused, listing them. The legacy
+  dual-load block the old installer created (`-- ryoku-hyprdrive-panorama-load`)
+  is removed automatically on the next run (backed up first).
+
+Every run takes one timestamped backup under
+`~/.local/state/hyprdrive/install-backups/<time>/` and rolls back to it on any
+failure. Panorama itself is off by default (`overview_style = "grid"`); the
+config block the installer adds sets it to `"panorama"` only while a hyprdrive
+plugin is loaded.
+
+## Panorama Recovery (TTY)
+
+If the session will not start after an install or a system update:
+
+1. Switch to a TTY: `Ctrl+Alt+F3` (or any F1–F6) and log in.
+2. Remove the local build and let Ryoku restore the packaged one:
+   ```sh
+   bash ~/ryoku-hyprdrive/scripts/install.sh --uninstall
+   # (from the checkout you built in; or manually:)
+   rm -f ~/.local/lib/hyprland/plugins/hyprdrive.so{,.abi,.manifest.json}
+   ryoku-wm-hyprland plugins sync
+   ```
+   The uninstaller also removes the panorama config block from `user.lua`
+   (one backup is kept). To keep panorama off without uninstalling, change
+   `overview_style = "panorama"` to `"grid"` in that block instead.
+3. Check what the next login will load:
+   ```sh
+   bash ~/ryoku-hyprdrive/scripts/status.sh
+   ```
+4. Return to the graphical session: `Ctrl+Alt+F2` (or your graphical TTY).
+
+Do not add package hooks without asking; an upstream pull request is the lasting fix.
+

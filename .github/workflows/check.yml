@@ -1,0 +1,69 @@
+name: check
+
+# What CI can honestly run without a Hyprland build environment: the pure
+# host tests (no hyprutils needed for the lifecycle/maps tests), shell and
+# Lua syntax, and the sandbox installer regression suite. The full plugin
+# build needs Hyprland headers + libraries and is verified on the development
+# machine (Arch, Hyprland 0.57.2); see docs/ABI-COMPATIBILITY.md for the
+# supported-version policy. Nothing here claims universal compatibility.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  host-and-installer:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++ pkg-config python3 lua5.4 shellcheck
+
+      - name: Shell syntax
+        run: |
+          for f in scripts/*.sh tests/abi_compat_test.sh tests/host_tests.sh; do
+            bash -n "$f"
+          done
+
+      - name: ShellCheck (installer surface)
+        run: shellcheck -S warning scripts/install.sh scripts/status.sh scripts/reinstall.sh scripts/abi-compat.sh scripts/generate-build-manifest.sh tests/abi_compat_test.sh
+
+      - name: Pure host tests (lifecycle, plugin maps)
+        run: |
+          g++ -std=c++2b -O2 -Wall -Isrc/core -o /tmp/lifecycle_test tests/unit/lifecycle_test.cpp
+          /tmp/lifecycle_test
+          g++ -std=c++2b -O2 -Wall -Isrc/core -o /tmp/plugin_maps_test tests/unit/plugin_maps_test.cpp
+          /tmp/plugin_maps_test
+
+      - name: Pure host tests under ASan/UBSan
+        run: |
+          g++ -std=c++2b -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Isrc/core -o /tmp/lifecycle_test_asan tests/unit/lifecycle_test.cpp
+          /tmp/lifecycle_test_asan
+          g++ -std=c++2b -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Isrc/core -o /tmp/plugin_maps_test_asan tests/unit/plugin_maps_test.cpp
+          /tmp/plugin_maps_test_asan
+
+      - name: ABI manifest derivation (fixture headers)
+        run: |
+          mkdir -p /tmp/abi-fixture
+          cat > /tmp/abi-fixture/version.h <<'EOF'
+          #pragma once
+          #define GIT_COMMIT_HASH    "1111111111111111111111111111111111111111"
+          #define GIT_BRANCH         "v9.9.9"
+          #define GIT_TAG            "v9.9.9"
+          #define AQUAMARINE_VERSION "1.2.3"
+          #define AQUAMARINE_VERSION_MAJOR 1
+          #define HYPRLANG_VERSION     "0.6.8"
+          #define HYPRUTILS_VERSION    "0.14.5"
+          #define HYPRCURSOR_VERSION   "0.1.14"
+          #define HYPRGRAPHICS_VERSION "0.9.0"
+          EOF
+          got="$(HYPR_VERSION_H=/tmp/abi-fixture/version.h bash scripts/generate-build-manifest.sh --installed-abi)"
+          want="1111111111111111111111111111111111111111_aq_1.2_hu_0.14_hg_0.9_hc_0.1_hlg_0.6"
+          test "$got" = "$want"
+
+      - name: Installer regression suite (sandboxed, stubbed Ryoku/Hyprland)
+        run: bash tests/abi_compat_test.sh

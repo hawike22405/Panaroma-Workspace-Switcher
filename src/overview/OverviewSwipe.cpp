@@ -377,6 +377,12 @@ namespace {
 }
 
 void COverview::onWorkspaceSwipeBegin() {
+    // Panorama mode: use angle-based system
+    if (isPanoramaMode()) {
+        onPanoramaWorkspaceSwipeBegin();
+        return;
+    }
+
     trackpadWorkspaceFollowing = true;
     trackpadTapeFollowing      = false;
     // Logical units, same as viewOffset -- a slow swipe must not have to cover
@@ -426,6 +432,12 @@ void COverview::maybeTickDetent(size_t workspaceIdx) {
 }
 
 void COverview::onWorkspaceSwipeUpdate(double delta) {
+    // Panorama mode: use angle-based system
+    if (isPanoramaMode()) {
+        onPanoramaWorkspaceSwipeUpdate(delta);
+        return;
+    }
+
     const auto MONITOR = pMonitor.lock();
     if (!MONITOR || !viewOffset)
         return;
@@ -509,6 +521,12 @@ void COverview::onWorkspaceSwipeUpdate(double delta) {
 }
 
 void COverview::onWorkspaceSwipeEnd() {
+    // Panorama mode: trigger settle animation
+    if (isPanoramaMode()) {
+        onPanoramaWorkspaceSwipeEnd();
+        return;
+    }
+
     // Drop the highlight and the pill with the gesture. finishWorkspaceScrollFollow
     // animates the settle from trackpadScrollAccum, which is already the warped
     // value the cards are sitting at, so the release does not jump.

@@ -27,6 +27,8 @@
 #include "DropIndicator.hpp"
 #include "DropDecision.hpp"
 #include "IOverview.hpp"
+#include "PanoramaModel.hpp"
+#include "PanoramaRender.hpp"
 
 class CMonitor;
 struct wl_event_source;
@@ -397,6 +399,8 @@ class COverview : public IOverview {
     PHLWINDOW windowAtOverviewPoint(const Vector2D& point, size_t* workspaceIdx = nullptr) const;
     PHLWINDOW windowAtOverviewCursor(size_t* workspaceIdx = nullptr);
     PHLWINDOW selectedOverviewTile(size_t* workspaceIdx = nullptr);
+    // Panorama: check if point is over backdrop (empty space) rather than a card
+    bool      isPointOverBackdrop(const Vector2D& point) const;
     CBox      tileBox(const PHLWINDOW& window) const;
     CBox      drawnTileBox(const PHLWINDOW& window) const;
     CBox      overviewBoxForGlobal(WORKSPACEID workspaceId, const CBox& globalBox) const;
@@ -884,9 +888,17 @@ class COverview : public IOverview {
         bool            pointerDown    = false;
     };
 
+    // Panorama backdrop drag: dragging empty space rotates the ring
+    struct SBackdropDrag {
+        bool            pointerDown    = false;
+        Vector2D        startMouseLocal = Vector2D{};
+        float           startAngle     = 0.F;
+    };
+
     SWindowDrag                      drag;
     SWindowResize                    resize;
     SPan                             pan;
+    SBackdropDrag                    backdropDrag;
 
     bool                             submapMouseClickPending = false;
     // A press that went through to a TOP/OVERLAY layer (a toast being swiped):
@@ -1087,7 +1099,28 @@ class COverview : public IOverview {
     size_t                           trackpadDetentTickedIdx = std::numeric_limits<size_t>::max();
     Time::steady_tp                  trackpadDetentLastTick;
 
+    // PANORAMA STATE (user, 2026-12-30): curved ring of live desktops.
+    // Only used when plugin:hyprdrive:overview_style == "panorama".
+    bool                             isPanoramaMode() const;
+    Hyprdrive::Panorama::PanoramaState        panoramaState;
+    Hyprdrive::Panorama::PanoramaConfig       panoramaConfig;
+    float                            panoramaCurrentAngle = 0.F;
+    float                            panoramaTargetAngle = 0.F;
+    bool                             panoramaSettling = false;
+    bool                             panoramaDirty = true;
+
+    void initPanorama();
+    void updatePanoramaConfig();
+    void renderPanorama(PHLMONITOR monitor, const Time::steady_tp& now);
+    void onPanoramaWorkspaceSwipeBegin();
+    void onPanoramaWorkspaceSwipeUpdate(double delta);
+    void onPanoramaWorkspaceSwipeEnd();
+    bool stepPanoramaSettle();
+    size_t panoramaHitTestCard(const Vector2D& point) const;
+    bool panoramaSelectCard(size_t cardIdx);
+
 };
+
 
 bool overviewToggleSushiForSelection();
 // SPACE while the overview search is up: true if consumed as Quick Look,

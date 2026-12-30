@@ -604,10 +604,19 @@ void COverview::render() {
     }
 
     OpenProf::gpuMark("start");
+
+    // PANORAMA (overview_style=panorama): the curved ring replaces the grid
+    // card backgrounds and live tiles below; strip, search and pinned windows
+    // still draw after them. Entirely guarded on the mode plus a built ring,
+    // so grid mode follows the old path byte-for-byte.
+    const bool PANORAMA = isPanoramaMode() && !panoramaState.cards.empty() && Hyprdrive::Config::motionEnabled();
+    if (PANORAMA)
+        renderPanorama(MONITOR, NOW);
+
     {
         Prof::Timer PROFBG{Prof::bgNs, Prof::bgCalls};
         // The removed desktop's ghost first: beneath the cards it slides under.
-        if (workspaceInsertTransition.active && workspaceInsertTransition.ghost) {
+        if (!PANORAMA && workspaceInsertTransition.active && workspaceInsertTransition.ghost) {
             // Back under the desktop shown next: a whole card (a bare shadow left
             // a hole the window crossed in the dark -- user's recording,
             // 2026-11-06), solid until that desktop covers it, gone at the end.
@@ -631,7 +640,7 @@ void COverview::render() {
         // together, so the ones passing behind it are behind it whole.)
         const size_t DEPTHANCHOR = depthAnchor();
         for (const size_t workspaceIdx : cardOrder())
-            if (workspaceIdx != DEPTHANCHOR)
+            if (!PANORAMA && workspaceIdx != DEPTHANCHOR)
                 renderWorkspaceBackground(MONITOR, workspaceIdx, ACTIVEIDX, PITCH, SCALE, WALLPAPERMODE, NOW);
     }
     OpenProf::gpuMark("bg");
@@ -734,9 +743,9 @@ void COverview::render() {
         Prof::Timer PROFLIVE{Prof::liveNs, Prof::liveCalls};
         const size_t DEPTHANCHOR = depthAnchor();
         for (const size_t workspaceIdx : cardOrder())
-            if (workspaceIdx != DEPTHANCHOR)
+            if (!PANORAMA && workspaceIdx != DEPTHANCHOR)
                 renderWorkspaceLive(MONITOR, workspaceIdx, ACTIVEIDX, PITCH, SCALE, WALLPAPERMODE, NOW);
-        if (DEPTHANCHOR != SIZE_MAX) {
+        if (!PANORAMA && DEPTHANCHOR != SIZE_MAX) {
             OverviewRender::flushPass(MONITOR);
             renderWorkspaceBackground(MONITOR, DEPTHANCHOR, ACTIVEIDX, PITCH, SCALE, WALLPAPERMODE, NOW);
             OverviewRender::flushPass(MONITOR); // (a tile's prefilter binds a temp FB: nothing may be waiting in the pass)
@@ -885,4 +894,217 @@ void COverview::render() {
     }
 
     sendOverviewFrameCallbacks(NOW);
+}
+
+// PANORAMA IMPLEMENTATION (user, 2026-12-30): curved ring of live desktops.
+
+#include "FramePump.hpp"
+
+bool COverview::isPanoramaMode() const {
+    return Hyprdrive::Config::getOverviewStyle() == "panorama";
+}
+
+void COverview::initPanorama() {
+    if (!isPanoramaMode())
+        return;
+
+    updatePanoramaConfig();
+
+    const size_t wsCount = images.size();
+    if (wsCount == 0)
+        return;
+
+    panoramaState = Hyprdrive::Panorama::buildRing(wsCount, panoramaConfig, activeWorkspaceIndex());
+    panoramaCurrentAngle = 0.F;
+    panoramaTargetAngle = 0.F;
+    panoramaSettling = false;
+    panoramaDirty = true;
+}
+
+void COverview::updatePanoramaConfig() {
+    panoramaConfig.curve = Hyprdrive::Config::getPanoramaCurve();
+    panoramaConfig.gap = Hyprdrive::Config::getPanoramaGap();
+    panoramaConfig.zoomOut = Hyprdrive::Config::getPanoramaZoomOut();
+    panoramaConfig.shrink = Hyprdrive::Config::getPanoramaShrink();
+    panoramaConfig.depthFade = Hyprdrive::Config::getPanoramaDepthFade();
+    panoramaConfig.swipeDistance = Hyprdrive::Config::getPanoramaSwipeDistance();
+    panoramaConfig.commitThreshold = Hyprdrive::Config::getPanoramaCommitThreshold();
+    panoramaConfig.wrap = Hyprdrive::Config::getPanoramaWrap();
+    panoramaConfig.liveNeighbors = Hyprdrive::Config::getPanoramaLiveNeighbors();
+}
+
+void COverview::renderPanorama(PHLMONITOR monitor, const Time::steady_tp& now) {
+    if (!isPanoramaMode() || panoramaState.cards.empty())
+        return;
+
+    const auto MONITOR = monitor ? monitor : pMonitor.lock();
+    if (!MONITOR)
+        return;
+
+    auto& ctx = g_pHyprRenderer->context();
+
+    // Update cards from current angle
+    Hyprdrive::Panorama::updateCards(panoramaState, panoramaConfig, activeWorkspaceIndex());
+
+    // Setup projection params
+    Hyprdrive::Panorama::ProjectionParams params;
+    params.monitorWidth = MONITOR->m_transformedSize.x;
+    params.monitorHeight = MONITOR->m_transformedSize.y;
+    params.monitorScale = MONITOR->m_scale;
+    params.cardAspect = 16.F / 9.F;
+    params.zoomOut = panoramaConfig.zoomOut;
+    params.curve = panoramaConfig.curve;
+    params.shrink = panoramaConfig.shrink;
+    params.depthFade = panoramaConfig.depthFade;
+    params.gap = panoramaConfig.gap;
+
+    const float alpha = std::clamp(std::abs(scale->value() - 1.F) / std::max(0.01F, std::abs(1.F - Hyprdrive::Config::getScale())), 0.F, 1.F);
+
+    // Paint a workspace live into its card FB with the overview's own passes,
+    // bound to the card's framebuffer at native scale (offset 0: the card IS
+    // that workspace's desktop). PanoramaRender stays free of COverview.
+    const auto renderCard = [this, &params](size_t workspaceIdx, SP<Render::IFramebuffer> fb) {
+        const auto MON = pMonitor.lock();
+        if (!MON || !fb || workspaceIdx >= images.size() || !images[workspaceIdx] || !images[workspaceIdx]->pWorkspace)
+            return;
+        auto&      ctx           = g_pHyprRenderer->context();
+        const auto GUARD         = g_pHyprRenderer->bindTempFB(ctx, fb);
+        const auto NOW           = Time::steadyNow();
+        const int  wallpaperMode = Hyprdrive::Config::getWallpaperMode();
+        renderWorkspaceBackground(MON, workspaceIdx, workspaceIdx, params.monitorWidth, 1.0F, wallpaperMode, NOW);
+        OverviewRender::flushPass(MON);
+        renderWorkspaceLive(MON, workspaceIdx, workspaceIdx, params.monitorWidth, 1.0F, wallpaperMode, NOW);
+        OverviewRender::flushPass(MON);
+    };
+
+    Hyprdrive::Panorama::drawPanorama(ctx, panoramaState, params, panoramaCurrentAngle, alpha, MONITOR, now, renderCard);
+}
+
+void COverview::onPanoramaWorkspaceSwipeBegin() {
+    if (!isPanoramaMode())
+        return;
+
+    // Seed from current angle
+    const float CARD_ANGLE = (panoramaConfig.gap + 2.F * Hyprdrive::Panorama::PI / std::max<size_t>(1, panoramaState.cards.size()));
+    panoramaTargetAngle = panoramaCurrentAngle;
+}
+
+void COverview::onPanoramaWorkspaceSwipeUpdate(double delta) {
+    if (!isPanoramaMode())
+        return;
+
+    // Convert finger delta to angle delta
+    const float angleDelta = Hyprdrive::Panorama::fingerDeltaToAngle(
+        sc<float>(delta), panoramaConfig.swipeDistance, panoramaConfig.curve);
+
+    panoramaTargetAngle += angleDelta;
+
+    // Clamp to valid range
+    if (!panoramaConfig.wrap) {
+        const float maxAngle = (panoramaState.cards.size() - 1) * (panoramaConfig.gap + 2.F * Hyprdrive::Panorama::PI / panoramaState.cards.size());
+        panoramaTargetAngle = std::clamp(panoramaTargetAngle, 0.F, maxAngle);
+    } else {
+        // Wrap around
+        const float totalAngle = panoramaState.cards.size() * (panoramaConfig.gap + 2.F * Hyprdrive::Panorama::PI / panoramaState.cards.size());
+        while (panoramaTargetAngle < 0.F) panoramaTargetAngle += totalAngle;
+        while (panoramaTargetAngle >= totalAngle) panoramaTargetAngle -= totalAngle;
+    }
+
+    // Smooth follow (no detent during drag)
+    const float LERP = 0.15F;
+    panoramaCurrentAngle += (panoramaTargetAngle - panoramaCurrentAngle) * LERP;
+
+    damage();
+}
+
+void COverview::onPanoramaWorkspaceSwipeEnd() {
+    if (!isPanoramaMode())
+        return;
+
+    // Snap to nearest card
+    const float CARD_ANGLE = (panoramaConfig.gap + 2.F * Hyprdrive::Panorama::PI / std::max<size_t>(1, panoramaState.cards.size()));
+    const size_t targetIdx = std::round(panoramaCurrentAngle / CARD_ANGLE);
+    const size_t clampedIdx = std::min(targetIdx, panoramaState.cards.size() - 1);
+
+    panoramaTargetAngle = clampedIdx * CARD_ANGLE;
+    panoramaSettling = true;
+
+    // Register for frame pump to animate settle
+    Hyprdrive::FramePump::request(pMonitor.lock(), std::nullopt);
+}
+
+bool COverview::stepPanoramaSettle() {
+    if (!panoramaSettling || backdropDrag.pointerDown)
+        return false;
+
+    const float LERP = 0.2F;
+    const float diff = panoramaTargetAngle - panoramaCurrentAngle;
+
+    if (std::abs(diff) < 0.001F) {
+        panoramaCurrentAngle = panoramaTargetAngle;
+        panoramaSettling = false;
+
+        // Commit the selection
+        const float CARD_ANGLE = (panoramaConfig.gap + 2.F * Hyprdrive::Panorama::PI / std::max<size_t>(1, panoramaState.cards.size()));
+        const size_t selectedIdx = std::round(panoramaCurrentAngle / CARD_ANGLE);
+        if (selectedIdx < panoramaState.cards.size()) {
+            panoramaSelectCard(selectedIdx);
+        }
+        return true;
+    }
+
+    panoramaCurrentAngle += diff * LERP;
+    damage();
+    return true;
+}
+
+size_t COverview::panoramaHitTestCard(const Vector2D& point) const {
+    if (!isPanoramaMode() || panoramaState.cards.empty())
+        return SIZE_MAX;
+
+    const auto MONITOR = pMonitor.lock();
+    if (!MONITOR)
+        return SIZE_MAX;
+
+    Hyprdrive::Panorama::ProjectionParams params;
+    params.monitorWidth = MONITOR->m_transformedSize.x;
+    params.monitorHeight = MONITOR->m_transformedSize.y;
+    params.monitorScale = MONITOR->m_scale;
+    params.cardAspect = 16.F / 9.F;
+    params.zoomOut = panoramaConfig.zoomOut;
+    params.curve = panoramaConfig.curve;
+    params.shrink = panoramaConfig.shrink;
+    params.depthFade = panoramaConfig.depthFade;
+    params.gap = panoramaConfig.gap;
+
+    // Convert point to normalized [-1, 1] space
+    const Vector2D normalized = {
+        (point.x / params.monitorWidth) * 2.F - 1.F,
+        (point.y / params.monitorHeight) * 2.F - 1.F
+    };
+
+    auto hit = Hyprdrive::Panorama::unprojectPoint(normalized, panoramaState, params, activeWorkspaceIndex());
+    if (hit)
+        return hit->first;
+
+    return SIZE_MAX;
+}
+
+bool COverview::panoramaSelectCard(size_t cardIdx) {
+    if (cardIdx >= images.size())
+        return false;
+
+    const auto& workspaceImage = images[cardIdx];
+    if (!workspaceImage || !workspaceImage->pWorkspace)
+        return false;
+
+    // Switch to that workspace
+    const auto MONITOR = pMonitor.lock();
+    if (MONITOR && MONITOR->m_activeWorkspace != workspaceImage->pWorkspace) {
+        MONITOR->changeWorkspace(workspaceImage->pWorkspace, false, true, !Hyprdrive::Compat::isSpecial(workspaceImage->pWorkspace));
+    }
+
+    // Close overview (will animate closed)
+    close();
+    return true;
 }
