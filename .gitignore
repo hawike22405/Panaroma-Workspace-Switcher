@@ -1,25 +1,5 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.venv/
-env/
-venv/
-
-# Quickshell & Runtime
-*.qslog
-*.lock
-*.sock
-
-# Backups
-*.bak
-*.backup-*
-*.old
-*~
-*.swp
-
-# OS / Editor
-.DS_Store
-.idea/
-.vscode/
+build/
+hyprdrive.so
+ryoku-hyprdrive-look
+look/ryoku-hyprdrive-look
+hyprdrive.manifest.json
